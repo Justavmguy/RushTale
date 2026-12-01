@@ -933,10 +933,24 @@ const right = () => keys.ArrowRight || keys.KeyD || touchState.right;
 const jumpHeld = () => keys.ArrowUp || keys.KeyW || keys.Space || touchState.jump;
 const flyDown  = () => keys.ArrowDown || keys.KeyS;
 
+let ownerBuffer = '';
+
 addEventListener('keydown', e => {
   if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
   const isNewPress = !keys[e.code];
   keys[e.code] = true;
+  if (e.key && e.key.length === 1) {
+    ownerBuffer = (ownerBuffer + e.key.toLowerCase()).slice(-10);
+    if (ownerBuffer === 'justavmguy') {
+      ownerBuffer = '';
+      ownerMode = !ownerMode;
+      if (ownerMode) unlockedChars = CHARACTERS.map(() => true);
+      saveProgress();
+      sfx.click();
+      shopNotice = ownerMode ? 'OWNER MODE ON - FLY WITH UP/DOWN' : 'OWNER MODE OFF';
+      shopNoticeTimer = 2.2;
+    }
+  }
   if (isNewPress) onPress(e.code);
 });
 addEventListener('keyup', e => { keys[e.code] = false; });
@@ -945,15 +959,6 @@ function onPress(code) {
   const confirm = code === 'Enter' || code === 'Space';
   if (code === 'KeyM') { muted = !muted; return; }
   if (code === 'KeyC') { crtEnabled = !crtEnabled; return; }
-  if (code === 'KeyO') {
-    ownerMode = !ownerMode;
-    if (ownerMode) unlockedChars = CHARACTERS.map(() => true);
-    saveProgress();
-    sfx.click();
-    shopNotice = ownerMode ? 'OWNER MODE ON - FLY WITH UP/DOWN' : 'OWNER MODE OFF';
-    shopNoticeTimer = 2.2;
-    return;
-  }
 
   if (screen === 'menu') {
     if (confirm) { sfx.click(); startLevel(unlockedLevel); }
