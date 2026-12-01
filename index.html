@@ -1219,7 +1219,7 @@ function startLevel(idx) {
   level = LEVELS[idx];
   platforms = level.platforms.map(([x, y, w, h]) => ({ x, y, w, h }));
   movers = level.movers.map(([x, y, w, h, dx, dy, speed]) => ({
-    startX: x, startY: y, x, y, w, h, dx, dy, speed, phase: 0, vx: 0, vy: 0
+    startX: x, startY: y, x, y, w, h, dx, dy, speed, phase: 0, fdx: 0, fdy: 0
   }));
   spikes = level.spikes.map(([x, y, count]) => ({ x, y, w: count * 16, h: 16, count }));
   springs = level.springs.map(([x, y]) => ({ x, y, w: 28, h: 16, bounceTimer: 0 }));
@@ -1247,7 +1247,8 @@ function respawnPlayer(silent = false) {
     face: 1,
     phase: 0,
     t: 0,
-    trail: []
+    trail: [],
+    ride: null
   };
   camX = Math.max(0, Math.min(level.width - W, player.x - W * 0.35));
   if (!silent) {
@@ -1320,8 +1321,14 @@ function update(dt) {
     const t = (Math.sin(m.phase - Math.PI / 2) + 1) / 2;
     m.x = m.startX + m.dx * t;
     m.y = m.startY + m.dy * t;
-    m.vx = (m.x - prevX) / dt;
-    m.vy = (m.y - prevY) / dt;
+    m.fdx = m.x - prevX;
+    m.fdy = m.y - prevY;
+  }
+
+  // Carry player standing on a mover, following it on both axes
+  if (player.ride) {
+    player.x = Math.max(0, Math.min(level.width - player.w, player.x + player.ride.fdx));
+    player.y += player.ride.fdy;
   }
 
   // Update springs
@@ -1351,9 +1358,10 @@ function update(dt) {
   const solids = [...platforms, ...movers];
 
   // Move X
+  const prevBottom = player.y + player.h;
   player.x += player.vx * dt;
   for (const p of solids) {
-    if (hit(player, p)) {
+    if (hit(player, p) && prevBottom > p.y + 1) {
       player.x = player.vx > 0 ? p.x - player.w : p.x + p.w;
       player.vx = 0;
     }
@@ -1364,7 +1372,7 @@ function update(dt) {
   const wasOnGround = player.onGround;
   player.y += player.vy * dt;
   player.onGround = false;
-  let ridingMover = null;
+  player.ride = null;
 
   for (const p of solids) {
     if (hit(player, p)) {
@@ -1375,18 +1383,12 @@ function update(dt) {
         player.y = p.y - player.h;
         player.onGround = true;
         player.jumpsLeft = player.doubleJump ? 2 : 1;
-        if (p.vx !== undefined) ridingMover = p;
+        if (p.fdx !== undefined) player.ride = p;
       } else {
         player.y = p.y + p.h;
       }
       player.vy = 0;
     }
-  }
-
-  // Carry player with moving platform
-  if (ridingMover) {
-    player.x += ridingMover.vx * dt;
-    player.x = Math.max(0, Math.min(level.width - player.w, player.x));
   }
 
   // Coyote time
