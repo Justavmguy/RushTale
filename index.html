@@ -849,6 +849,7 @@ let totalCoins = 0;
 let unlockedChars = [true, false, false, false];
 let shopNotice = '';
 let shopNoticeTimer = 0;
+let ownerMode = false;
 
 try {
   const saved = JSON.parse(localStorage.getItem('rushtale_save') || '{}');
@@ -862,6 +863,10 @@ try {
   if (typeof saved.selected === 'number' && unlockedChars[saved.selected]) {
     selected = saved.selected;
   }
+  if (saved.ownerMode) {
+    ownerMode = true;
+    unlockedChars = CHARACTERS.map(() => true);
+  }
 } catch (e) {}
 
 function saveProgress() {
@@ -872,7 +877,8 @@ function saveProgress() {
       bestCoins,
       totalCoins,
       unlockedChars,
-      selected
+      selected,
+      ownerMode
     }));
   } catch (e) {}
 }
@@ -925,6 +931,7 @@ const keys = {};
 const left  = () => keys.ArrowLeft  || keys.KeyA || touchState.left;
 const right = () => keys.ArrowRight || keys.KeyD || touchState.right;
 const jumpHeld = () => keys.ArrowUp || keys.KeyW || keys.Space || touchState.jump;
+const flyDown  = () => keys.ArrowDown || keys.KeyS;
 
 addEventListener('keydown', e => {
   if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
@@ -938,6 +945,15 @@ function onPress(code) {
   const confirm = code === 'Enter' || code === 'Space';
   if (code === 'KeyM') { muted = !muted; return; }
   if (code === 'KeyC') { crtEnabled = !crtEnabled; return; }
+  if (code === 'KeyO') {
+    ownerMode = !ownerMode;
+    if (ownerMode) unlockedChars = CHARACTERS.map(() => true);
+    saveProgress();
+    sfx.click();
+    shopNotice = ownerMode ? 'OWNER MODE ON - FLY WITH UP/DOWN' : 'OWNER MODE OFF';
+    shopNoticeTimer = 2.2;
+    return;
+  }
 
   if (screen === 'menu') {
     if (confirm) { sfx.click(); startLevel(unlockedLevel); }
@@ -1213,6 +1229,7 @@ function setScreen(name) {
 
 // ---- Level Loader & Physics ----
 const BASE_GRAVITY = 1800;
+const FLY_SPEED = 340;
 
 function startLevel(idx) {
   currentLevelIdx = idx;
@@ -1347,12 +1364,16 @@ function update(dt) {
     player.vx = Math.abs(player.vx) <= slow ? 0 : player.vx - Math.sign(player.vx) * slow;
   }
 
-  // Variable jump height when releasing jump early
-  if (!jumpHeld() && player.vy < -220) {
-    player.vy += BASE_GRAVITY * 1.4 * dt;
-  }
+  // Owner mode flight overrides gravity and jump physics
+  if (ownerMode) {
+    player.vy = (jumpHeld() ? -FLY_SPEED : 0) + (flyDown() ? FLY_SPEED : 0);
+  } else {
+    if (!jumpHeld() && player.vy < -220) {
+      player.vy += BASE_GRAVITY * 1.4 * dt;
+    }
 
-  player.vy += BASE_GRAVITY * player.gravityScale * dt;
+    player.vy += BASE_GRAVITY * player.gravityScale * dt;
+  }
 
   // All solid surfaces
   const solids = [...platforms, ...movers];
@@ -2014,7 +2035,7 @@ function drawPlay() {
 
   outlined(level.name.toUpperCase(), 16, 22, 12, '#ffffff', 3, 'left');
   outlined(`STAGE ${coinsCollected}/${coins.length}  BANK ${totalCoins}`, W / 2 - 20, 22, 11, '#ffd23f', 3, 'center');
-  outlined(`TIME ${levelTime.toFixed(1)}S`, W - 16, 22, 12, '#70e000', 3, 'right');
+  outlined(`TIME ${levelTime.toFixed(1)}S${ownerMode ? '  +FLY' : ''}`, W - 16, 22, 12, ownerMode ? '#90e0ef' : '#70e000', 3, 'right');
 
   // Progress bar along bottom of HUD
   const prog = Math.max(0, Math.min(1, player.x / goal.x));
