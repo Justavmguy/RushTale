@@ -1277,7 +1277,9 @@ function respawnPlayer(silent = false) {
     grabDir: 0,
     wallDir: 0,
     wall: null,
-    climbLock: 0
+    climbLock: 0,
+    mantle: null,
+    climbing: false
   };
   camX = Math.max(0, Math.min(level.width - W, player.x - W * 0.35));
   if (!silent) {
@@ -1306,6 +1308,7 @@ function spawnParticles(x, y, color, count, speed = 120) {
 
 function tryJump() {
   if (!player) return;
+  if (player.mantle) return;
   if (player.grab) { mantlePlayer(); return; }
   const intoWall = (right() ? 1 : 0) - (left() ? 1 : 0);
   if (!player.onGround && player.wallDir !== 0 && intoWall === player.wallDir) {
@@ -1345,13 +1348,11 @@ function wallContact(dir, solids) {
 
 function mantlePlayer() {
   const g = player.grab;
-  player.x = player.grabDir > 0 ? g.x + g.w - player.w + 4 : g.x - 4;
-  player.y = g.y - player.h;
+  player.mantle = { g, dir: player.grabDir, t: 0, dur: 0.34 };
   player.grab = null;
+  player.climbing = false;
   player.vx = 0;
   player.vy = 0;
-  player.onGround = true;
-  player.jumpsLeft = player.doubleJump ? 2 : 1;
   sfx.jump();
   spawnParticles(player.x + player.w / 2, g.y, '#e2e8f0', 5, 60);
 }
@@ -1390,6 +1391,30 @@ function update(dt) {
   if (player.ride) {
     player.x = Math.max(0, Math.min(level.width - player.w, player.x + player.ride.fdx));
     player.y += player.ride.fdy;
+  }
+
+  // Mantle animation: pull up over the ledge, no teleport
+  if (player.mantle) {
+    const g = player.mantle.g, mdir = player.mantle.dir;
+    player.mantle.t += dt;
+    const p = Math.min(1, player.mantle.t / player.mantle.dur);
+    const rise = Math.min(1, p / 0.5);
+    const sm = rise * rise * (3 - 2 * rise);
+    const slide = Math.max(0, (p - 0.5) / 0.5);
+    const hangX = mdir > 0 ? g.x - player.w : g.x + g.w;
+    const endX = mdir > 0 ? g.x + 2 : g.x + g.w - player.w - 2;
+    player.x = hangX + (endX - hangX) * slide;
+    player.y = (g.y - player.h + 20) - 28 * sm;
+    player.vx = 0;
+    player.vy = 0;
+    player.face = mdir;
+    player.climbing = false;
+    if (p >= 1) {
+      player.mantle = null;
+      player.jumpsLeft = player.doubleJump ? 2 : 1;
+      player.coyoteTimer = 0.09;
+    }
+    return;
   }
 
   // Update springs
@@ -1435,18 +1460,21 @@ function update(dt) {
       player.grabDir = player.wallDir;
       player.vx = 0;
       player.vy = 0;
+      player.face = player.wallDir;
       player.jumpsLeft = player.doubleJump ? 2 : 1;
       spawnParticles(player.wallDir > 0 ? player.wall.x : player.wall.x + player.wall.w, player.y + 9, '#e2e8f0', 4, 50);
     }
   }
 
   // Hang on a ledge: pull up with jump, drop with down or away-input
+  player.climbing = false;
   if (player.grab) {
     const g = player.grab;
     player.x = player.grabDir > 0 ? g.x - player.w : g.x + g.w;
-    player.y = g.y - player.h + 9;
+    player.y = g.y - player.h + 20;
     player.vx = 0;
     player.vy = 0;
+    player.face = player.grabDir;
     if (jumpHeld()) mantlePlayer();
     else if (flyDown() || (dir !== 0 && dir !== player.grabDir)) {
       player.grab = null;
@@ -1458,6 +1486,7 @@ function update(dt) {
     const onWall = player.wallDir !== 0 && dir === player.wallDir;
     if (onWall && jumpHeld()) {
       player.vy = -CLIMB_SPEED;
+      player.climbing = true;
     } else if (onWall) {
       player.vy = Math.min(player.vy, SLIDE_SPEED);
     } else {
@@ -1663,7 +1692,13 @@ function drawChar(c, x, y, scale = 1, face = 1, pose = {}, alpha = 1) {
   const ARM = c.sprite === 'tank' ? 15 : 14;
 
   let leg, arm, lean;
-  if (pose.air) {
+  if (pose.hang) {
+    const sway = Math.sin((pose.t || 0) * 6) * 0.07;
+    const cl = pose.climb ? Math.sin((pose.phase || 0) * 2.2) * 0.4 : 0;
+    arm = [Math.PI - 0.4 + cl + sway, Math.PI - 0.15 - cl - sway];
+    leg = [0.35 + cl + sway * 2, -0.2 - cl - sway * 2];
+    lean = pose.climb ? 0.12 : 0;
+  } else if (pose.air) {
     const sway = Math.sin((pose.t || 0) * 12) * 0.1;
     leg = [0.7, -0.5];
     arm = [-2.1 + sway, -1.8 - sway];
@@ -2095,7 +2130,11 @@ function drawPlay() {
   }
 
   // Player
-  const pose = { speed: Math.abs(player.vx), air: !player.onGround, phase: player.phase, t: player.t };
+  const pose = { speed: Math.abs(player.vx), air: !player.onGround && !player.grab && !player.mantle && !player.climbing, phase: player.phase, t: player.t };
+  if (player.grab || player.mantle || player.climbing) {
+    pose.hang = true;
+    pose.climb = player.climbing || !!player.mantle;
+  }
   drawChar(player, player.x, player.y, 1, player.face, pose);
 
   // Particles
