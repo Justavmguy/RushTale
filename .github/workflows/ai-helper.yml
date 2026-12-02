@@ -1,0 +1,61 @@
+name: GitHub Models AI Assistant
+
+on:
+  issue_comment:
+    types: [created]
+
+jobs:
+  ai-reply:
+    if: contains(github.event.comment.body, '@ai')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+      models: read
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Ask GitHub Models & Reply
+        uses: actions/github-script@v7
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          COMMENT_BODY: ${{ github.event.comment.body }}
+          ISSUE_TITLE: ${{ github.event.issue.title }}
+          ISSUE_BODY: ${{ github.event.issue.body }}
+        with:
+          script: |
+            const fs = require('fs');
+            const files = fs.readdirSync('.').filter(f => !f.startsWith('.')).join(', ');
+
+            const prompt = `You are a helpful coding assistant for the GitHub repo ${context.repo.owner}/${context.repo.repo}.
+            Root files: ${files}
+            Issue/PR Title: ${process.env.ISSUE_TITLE}
+            Issue/PR Description: ${process.env.ISSUE_BODY || '(none)'}
+            User Comment: ${process.env.COMMENT_BODY}`;
+
+            const res = await fetch('https://github.ai', {
+              method: 'POST',
+              headers: {
+                'Authorization': `Bearer ${process.env.GH_TOKEN}`,
+                'Content-Type': 'application/json'
+              },
+              body: JSON.stringify({
+                model: 'openai/gpt-4o',
+                messages: [{ role: 'user', content: prompt }]
+              })
+            });
+
+            const data = await res.json();
+            if (!res.ok) {
+              throw new Error(`GitHub Models API error: ${JSON.stringify(data)}`);
+            }
+
+            await github.rest.issues.createComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+              body: data.choices[0].message.content
+            });
